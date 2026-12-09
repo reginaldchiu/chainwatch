@@ -139,7 +139,7 @@ func TestGetBlock(t *testing.T) {
 			wantNum: 12345,
 		},
 		{
-			name: "PRC error",
+			name: "RPC error",
 			mock: &MockEthereumRPC{
 				Err: expectedErr,
 			},
