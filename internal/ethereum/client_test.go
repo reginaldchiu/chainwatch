@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
@@ -84,5 +85,35 @@ func TestGetLatestBlockNumber(t *testing.T) {
 				t.Errorf("expected 1 RPC call, got %d", tt.mock.CallCount)
 			}
 		})
+	}
+}
+
+func TestGetBalance(t *testing.T) {
+	expectedBalance := big.NewInt(1000000000000000000)
+
+	mock := &MockEthereumRPC{
+		Balance: expectedBalance,
+	}
+
+	client := &Client{
+		client: mock,
+	}
+
+	address := common.HexToAddress("0x0000000000000000000000000000000000000001")
+
+	balance, err := client.GetBalance(
+		context.Background(),
+		address,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if balance.Cmp(expectedBalance) != 0 {
+		t.Errorf("expected balance %s, got %s", expectedBalance, balance)
+	}
+
+	if mock.BalanceCalls != 1 {
+		t.Errorf("expected 1 BalanceAt call, got %d", mock.BalanceCalls)
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
@@ -51,6 +53,22 @@ func (c *Client) GetLatestBlockNumber(ctx context.Context) (uint64, error) {
 	}
 
 	return header.Number.Uint64(), nil
+}
+
+func (c *Client) GetBalance(
+	ctx context.Context,
+	address common.Address,
+) (*big.Int, error) {
+	balance, err := c.client.BalanceAt(ctx, address, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get ETH balance: %w", err)
+	}
+
+	if balance == nil {
+		return nil, fmt.Errorf("failed to get ETH balance: empty balance")
+	}
+
+	return balance, nil
 }
 
 var _ EthereumRPC = (*ethclient.Client)(nil)

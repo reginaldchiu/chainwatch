@@ -4,91 +4,60 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math/big"
+	"os"
+	"time"
 
 	"github.com/reginaldchiu/chainwatch/internal/config"
 	"github.com/reginaldchiu/chainwatch/internal/ethereum"
-	"github.com/reginaldchiu/chainwatch/internal/transaction"
 )
 
 func main() {
 	cfg := config.Load()
-	fmt.Println("Ethereum RPC URL:", cfg.EthereumRPCURL)
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
+	defer cancel()
 
-	ethClient, err := ethereum.NewClient(ctx, cfg.EthereumRPCURL)
+	client, err := ethereum.NewClient(ctx, cfg.EthereumRPCURL)
 	if err != nil {
-		log.Fatalf("Failed to connect Ethereum RPC: %v", err)
+		log.Fatal(err)
 	}
-	defer ethClient.Close()
+	defer client.Close()
 
-	blockNumber, err := ethClient.GetLatestBlockNumber(ctx)
+	blockNumber, err := client.GetLatestBlockNumber(ctx)
 	if err != nil {
-		log.Fatalf("Failed to get latest block number: %v", err)
+		log.Fatal(err)
 	}
 
-	fmt.Printf("Latest Ethereum block: %d\n", blockNumber)
+	fmt.Println("Latest block:", blockNumber)
 
-	processor := transaction.NewDefaultTransactionProcessor()
-
-	const workerNum = 3
-
-	pool := transaction.NewWorkerPool(processor, workerNum)
-
-	jobs := make(chan transaction.Transaction, 5)
-	results := make(chan transaction.ProcessResult, 5)
-
-	transactions := []transaction.Transaction{
-		{
-			Hash:     "0xabc001",
-			From:     "0x111",
-			To:       "0x222",
-			ValueWei: "100",
-			BlockNum: 1001,
-		},
-		{
-			Hash:     "0xabc002",
-			From:     "0x333",
-			To:       "0x444",
-			ValueWei: "200",
-			BlockNum: 1002,
-		},
-		{
-			Hash:     "0xabc003",
-			From:     "0x555",
-			To:       "0x666",
-			ValueWei: "abc",
-			BlockNum: 1003,
-		},
-		{
-			Hash:     "0xabc004",
-			From:     "0x777",
-			To:       "0x888",
-			ValueWei: "400",
-			BlockNum: 1004,
-		},
-		{
-			Hash:     "0xabc005",
-			From:     "0x999",
-			To:       "0xaaa",
-			ValueWei: "500",
-			BlockNum: 1005,
-		},
+	address, err := ethereum.ParseAddress(
+		"0x0000000000000000000000000000000000000001",
+	)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	for _, tx := range transactions {
-		jobs <- tx
+	balance, err := client.GetBalance(ctx, address)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	close(jobs)
+	fmt.Println("Wallet:", address.Hex())
+	fmt.Println("Balance (Wei):", balance.String())
 
-	go pool.Run(ctx, jobs, results)
+	weiPerETH := new(big.Int).Exp(
+		big.NewInt(10),
+		big.NewInt(18),
+		nil,
+	)
 
-	for result := range results {
-		if result.Err != nil {
-			fmt.Printf("Transaction %s failed: %v\n", result.TxHash, result.Err)
-		} else {
-			fmt.Printf("Transaction %s processed successfully\n", result.TxHash)
-		}
-	}
+	ethBalance := new(big.Rat).SetFrac(balance, weiPerETH)
+
+	fmt.Println("Balance (ETH):", ethBalance.FloatString(18))
+
+	_ = os.Getenv("ETHREUM_RPC_URL")
 }
