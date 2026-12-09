@@ -1,0 +1,56 @@
+package ethereum
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/ethereum/go-ethereum/ethclient"
+)
+
+var (
+	ErrEmptyHeader      = errors.New("empty header")
+	ErrEmptyBlockNumber = errors.New("empty block number")
+)
+
+type Client struct {
+	client EthereumRPC
+}
+
+func NewClient(ctx context.Context, rpcURL string) (*Client, error) {
+	if rpcURL == "" {
+		return nil, fmt.Errorf("ethereum RPC URL cannot be empty")
+	}
+
+	client, err := ethclient.DialContext(ctx, rpcURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect Ethereum RPC: %w", err)
+	}
+
+	return &Client{
+		client: client,
+	}, nil
+}
+
+func (c *Client) Close() {
+	c.client.Close()
+}
+
+func (c *Client) GetLatestBlockNumber(ctx context.Context) (uint64, error) {
+	header, err := c.client.HeaderByNumber(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get latest block: %w", err)
+	}
+
+	if header == nil {
+		return 0, fmt.Errorf("failed to get latest block: %w", ErrEmptyHeader)
+	}
+
+	if header.Number == nil {
+		return 0, fmt.Errorf("failed to get latest block: %w", ErrEmptyBlockNumber)
+	}
+
+	return header.Number.Uint64(), nil
+}
+
+var _ EthereumRPC = (*ethclient.Client)(nil)

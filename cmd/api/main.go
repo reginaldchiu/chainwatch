@@ -3,11 +3,32 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 
+	"github.com/reginaldchiu/chainwatch/internal/config"
+	"github.com/reginaldchiu/chainwatch/internal/ethereum"
 	"github.com/reginaldchiu/chainwatch/internal/transaction"
 )
 
 func main() {
+	cfg := config.Load()
+	fmt.Println("Ethereum RPC URL:", cfg.EthereumRPCURL)
+
+	ctx := context.Background()
+
+	ethClient, err := ethereum.NewClient(ctx, cfg.EthereumRPCURL)
+	if err != nil {
+		log.Fatalf("Failed to connect Ethereum RPC: %v", err)
+	}
+	defer ethClient.Close()
+
+	blockNumber, err := ethClient.GetLatestBlockNumber(ctx)
+	if err != nil {
+		log.Fatalf("Failed to get latest block number: %v", err)
+	}
+
+	fmt.Printf("Latest Ethereum block: %d\n", blockNumber)
+
 	processor := transaction.NewDefaultTransactionProcessor()
 
 	const workerNum = 3
@@ -61,7 +82,6 @@ func main() {
 
 	close(jobs)
 
-	ctx := context.Background()
 	go pool.Run(ctx, jobs, results)
 
 	for result := range results {
