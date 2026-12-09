@@ -12,7 +12,7 @@ func main() {
 
 	const workerNum = 3
 
-	pool := transaction.NewWorkPool(processor, workerNum)
+	pool := transaction.NewWorkerPool(processor, workerNum)
 
 	jobs := make(chan transaction.Transaction, 5)
 	results := make(chan transaction.ProcessResult, 5)
