@@ -25,5 +25,10 @@ type EthereumRPC interface {
 		number *big.Int,
 	) (*types.Block, error)
 
+	TransactionReceipt(
+		ctx context.Context,
+		txHash common.Hash,
+	) (*types.Receipt, error)
+
 	Close()
 }

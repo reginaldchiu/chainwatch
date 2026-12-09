@@ -91,4 +91,20 @@ func (c *Client) GetBlock(
 	return block, nil
 }
 
+func (c *Client) GetTransactionReceipt(
+	ctx context.Context,
+	txHash common.Hash,
+) (*types.Receipt, error) {
+	receipt, err := c.client.TransactionReceipt(ctx, txHash)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get transaction receipt %s: %w", txHash.Hex(), err)
+	}
+
+	if receipt == nil {
+		return nil, fmt.Errorf("failed to get transaction receipt %s: empty receipt", txHash.Hex())
+	}
+
+	return receipt, nil
+}
+
 var _ EthereumRPC = (*ethclient.Client)(nil)
