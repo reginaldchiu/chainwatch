@@ -1,0 +1,23 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.exmaple
+
+# Go binaries
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Build output
+/bin/
+/dist/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
