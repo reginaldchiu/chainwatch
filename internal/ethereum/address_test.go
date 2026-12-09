@@ -44,12 +44,17 @@ func TestParseAddress(t *testing.T) {
 		},
 		{
 			name:    "all upper character",
-			input:   "0x52908400098527886E0F7030069857D2E4169EE7",
+			input:   "0xDE709F2102306220921060314715629080E2FB77",
 			wantErr: false,
 		},
 		{
 			name:    "inalid EIP-55 checksum",
 			input:   "0x52908400098527886E0F7030069857D2E4169Ee7",
+			wantErr: true,
+		},
+		{
+			name:    "missing 0x prefix",
+			input:   "52908400098527886E0F7030069857D2E4169EE7",
 			wantErr: true,
 		},
 	}

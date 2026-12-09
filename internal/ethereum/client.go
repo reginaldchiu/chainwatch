@@ -7,12 +7,14 @@ import (
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
 var (
 	ErrEmptyHeader      = errors.New("empty header")
 	ErrEmptyBlockNumber = errors.New("empty block number")
+	ErrEmptyBlock       = errors.New("empty block")
 )
 
 type Client struct {
@@ -69,6 +71,24 @@ func (c *Client) GetBalance(
 	}
 
 	return balance, nil
+}
+
+func (c *Client) GetBlock(
+	ctx context.Context,
+	blockNumber uint64,
+) (*types.Block, error) {
+	number := new(big.Int).SetUint64(blockNumber)
+
+	block, err := c.client.BlockByNumber(ctx, number)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get block %d: %w", blockNumber, err)
+	}
+
+	if block == nil {
+		return nil, fmt.Errorf("failed to get block %d: %w", blockNumber, ErrEmptyBlock)
+	}
+
+	return block, nil
 }
 
 var _ EthereumRPC = (*ethclient.Client)(nil)

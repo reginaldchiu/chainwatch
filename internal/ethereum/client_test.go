@@ -117,3 +117,79 @@ func TestGetBalance(t *testing.T) {
 		t.Errorf("expected 1 BalanceAt call, got %d", mock.BalanceCalls)
 	}
 }
+
+func TestGetBlock(t *testing.T) {
+	expectedErr := errors.New("RPC connection failed")
+
+	expectedBlock := types.NewBlockWithHeader(&types.Header{
+		Number: big.NewInt(12345),
+	})
+
+	tests := []struct {
+		name    string
+		mock    *MockEthereumRPC
+		wantErr error
+		wantNum uint64
+	}{
+		{
+			name: "success",
+			mock: &MockEthereumRPC{
+				Block: expectedBlock,
+			},
+			wantNum: 12345,
+		},
+		{
+			name: "PRC error",
+			mock: &MockEthereumRPC{
+				Err: expectedErr,
+			},
+			wantErr: expectedErr,
+		},
+		{
+			name: "nil block",
+			mock: &MockEthereumRPC{
+				Block: nil,
+			},
+			wantErr: ErrEmptyBlock,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &Client{
+				client: tt.mock,
+			}
+
+			block, err := client.GetBlock(
+				context.Background(),
+				12345,
+			)
+
+			if tt.wantErr != nil {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("expected error %v, got %v", tt.wantErr, err)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if tt.wantErr == nil {
+				if block == nil {
+					t.Fatal("expected block, got nil")
+				}
+
+				if block.NumberU64() != tt.wantNum {
+					t.Errorf("expected block number %d, got %d", tt.wantNum, block.NumberU64())
+				}
+			}
+
+			if tt.mock.BlockCalls != 1 {
+				t.Errorf("expected 1 BlockByNumber call, got %d", tt.mock.BlockCalls)
+			}
+		})
+	}
+}
