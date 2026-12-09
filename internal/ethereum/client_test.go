@@ -360,6 +360,10 @@ func TestGetChainID(t *testing.T) {
 
 			chainID, err := client.GetChainID(context.Background())
 
+			if tt.mock.ChainIDCalls != 1 {
+				t.Errorf("expected ChainID to be called once, got %d", tt.mock.ChainIDCalls)
+			}
+
 			if tt.wantErr != nil {
 				if err == nil {
 					t.Fatal("expected error, got nil")
@@ -386,10 +390,6 @@ func TestGetChainID(t *testing.T) {
 
 			if chainID.Cmp(tt.wantChainID) != 0 {
 				t.Errorf("expected chain ID %s, got %s", tt.wantChainID, chainID)
-			}
-
-			if tt.mock.ChainIDCalls != 1 {
-				t.Errorf("expected ChainID to be called once, got %d", tt.mock.ChainIDCalls)
 			}
 		})
 	}
