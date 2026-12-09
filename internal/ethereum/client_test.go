@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -189,6 +190,120 @@ func TestGetBlock(t *testing.T) {
 
 			if tt.mock.BlockCalls != 1 {
 				t.Errorf("expected 1 BlockByNumber call, got %d", tt.mock.BlockCalls)
+			}
+		})
+	}
+}
+
+func TestGetTransactionReceipt(t *testing.T) {
+	expectedErr := errors.New("RPC connection failed")
+
+	expectedReceipt := &types.Receipt{
+		Status:            types.ReceiptStatusSuccessful,
+		GasUsed:           21000,
+		EffectiveGasPrice: big.NewInt(2000000000),
+	}
+
+	txHash := common.HexToHash(
+		"0xe1eadb4f779a4446911ad3617b10f58a5728e110f684a906a222f9cb7af3e34e",
+	)
+
+	tests := []struct {
+		name        string
+		mock        *MockEthereumRPC
+		wantReceipt *types.Receipt
+		wantErr     error
+	}{
+		{
+			name: "success",
+			mock: &MockEthereumRPC{
+				Receipt: expectedReceipt,
+			},
+			wantReceipt: expectedReceipt,
+		},
+		{
+			name: "RPC error",
+			mock: &MockEthereumRPC{
+				Err: expectedErr,
+			},
+			wantErr: expectedErr,
+		},
+		{
+			name: "receipt error",
+			mock: &MockEthereumRPC{
+				ReceiptErr: expectedErr,
+			},
+			wantErr: expectedErr,
+		},
+		{
+			name: "nil receipt",
+			mock: &MockEthereumRPC{
+				Receipt: nil,
+			},
+			wantErr: errors.New("empty receipt"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &Client{
+				client: tt.mock,
+			}
+
+			receipt, err := client.GetTransactionReceipt(
+				context.Background(),
+				txHash,
+			)
+
+			if tt.wantErr != nil {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				if !errors.Is(err, tt.wantErr) &&
+					!strings.Contains(err.Error(), tt.wantErr.Error()) {
+					t.Errorf(
+						"expected error containing %q, got %q",
+						tt.wantErr,
+						err,
+					)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if tt.wantReceipt != nil {
+				if receipt == nil {
+					t.Fatal("expected receipt, got nil")
+				}
+
+				if receipt.Status != tt.wantReceipt.Status {
+					t.Errorf(
+						"expected status %d, got %d",
+						tt.wantReceipt.Status,
+						receipt.Status,
+					)
+				}
+
+				if receipt.GasUsed != tt.wantReceipt.GasUsed {
+					t.Errorf(
+						"expected gas used %d, got %d",
+						tt.wantReceipt.GasUsed,
+						receipt.GasUsed,
+					)
+				}
+
+				if receipt.EffectiveGasPrice.Cmp(
+					tt.wantReceipt.EffectiveGasPrice,
+				) != 0 {
+					t.Errorf(
+						"expected effective gas price %s, got %s",
+						tt.wantReceipt.EffectiveGasPrice,
+						receipt.EffectiveGasPrice,
+					)
+				}
+			} else if receipt != nil {
+				t.Errorf("expected nil receipt, got %+v", receipt)
 			}
 		})
 	}
