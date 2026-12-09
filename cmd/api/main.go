@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math/big"
-	"os"
 	"time"
 
 	"github.com/reginaldchiu/chainwatch/internal/config"
@@ -58,6 +57,4 @@ func main() {
 	ethBalance := new(big.Rat).SetFrac(balance, weiPerETH)
 
 	fmt.Println("Balance (ETH):", ethBalance.FloatString(18))
-
-	_ = os.Getenv("ETHREUM_RPC_URL")
 }

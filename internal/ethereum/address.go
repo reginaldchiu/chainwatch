@@ -1,6 +1,7 @@
 package ethereum
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -8,8 +9,12 @@ import (
 )
 
 func ParseAddress(address string) (common.Address, error) {
+	if !strings.HasPrefix(address, "0x") {
+		return common.Address{}, errors.New("Ethereum address must start with 0x")
+	}
+
 	if !common.IsHexAddress(address) {
-		return common.Address{}, fmt.Errorf("invalid Etherum address: %s", address)
+		return common.Address{}, fmt.Errorf("invalid Ethereum address: %s", address)
 	}
 
 	parsed := common.HexToAddress(address)
