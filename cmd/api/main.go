@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/reginaldchiu/chainwatch/internal/transaction"
@@ -60,7 +61,8 @@ func main() {
 
 	close(jobs)
 
-	go pool.Run(jobs, results)
+	ctx := context.Background()
+	go pool.Run(ctx, jobs, results)
 
 	for result := range results {
 		if result.Err != nil {

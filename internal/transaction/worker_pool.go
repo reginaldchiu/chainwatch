@@ -10,7 +10,7 @@ type WorkerPool struct {
 	workerNum int
 }
 
-func NewWorkPool(
+func NewWorkerPool(
 	processor TransactionProcessor,
 	workerNum int,
 ) *WorkerPool {
@@ -56,6 +56,7 @@ func (p *WorkerPool) worker(
 }
 
 func (p *WorkerPool) Run(
+	ctx context.Context,
 	jobs <-chan Transaction,
 	results chan<- ProcessResult,
 ) {
@@ -63,7 +64,7 @@ func (p *WorkerPool) Run(
 
 	for i := 1; i <= p.workerNum; i++ {
 		wg.Add(1)
-		go p.worker(i, jobs, results, &wg)
+		go p.worker(ctx, i, jobs, results, &wg)
 	}
 
 	wg.Wait()
