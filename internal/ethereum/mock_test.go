@@ -13,11 +13,15 @@ type MockEthereumRPC struct {
 	Balance      *big.Int
 	Block        *types.Block
 	Receipt      *types.Receipt
+	ChainIDValue *big.Int
 	Err          error
+	ChainIDErr   error
 	ReceiptErr   error
 	CallCount    int
+	ChainIDCalls int
 	BalanceCalls int
 	BlockCalls   int
+	ReceiptCalls int
 }
 
 func (m *MockEthereumRPC) HeaderByNumber(
@@ -64,11 +68,25 @@ func (m *MockEthereumRPC) TransactionReceipt(
 	ctx context.Context,
 	txHash common.Hash,
 ) (*types.Receipt, error) {
+	m.ReceiptCalls++
+
 	if m.Err != nil {
 		return nil, m.Err
 	}
 
 	return m.Receipt, m.ReceiptErr
+}
+
+func (m *MockEthereumRPC) ChainID(
+	ctx context.Context,
+) (*big.Int, error) {
+	m.ChainIDCalls++
+
+	if m.ChainIDErr != nil {
+		return nil, m.ChainIDErr
+	}
+
+	return m.ChainIDValue, nil
 }
 
 func (m *MockEthereumRPC) Close() {}

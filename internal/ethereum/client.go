@@ -15,6 +15,9 @@ var (
 	ErrEmptyHeader      = errors.New("empty header")
 	ErrEmptyBlockNumber = errors.New("empty block number")
 	ErrEmptyBlock       = errors.New("empty block")
+	ErrEmptyBalance     = errors.New("empty balance")
+	ErrEmptyReceipt     = errors.New("empty receipt")
+	ErrEmptyChainID     = errors.New("empty chain ID")
 )
 
 type Client struct {
@@ -67,7 +70,7 @@ func (c *Client) GetBalance(
 	}
 
 	if balance == nil {
-		return nil, fmt.Errorf("failed to get ETH balance: empty balance")
+		return nil, fmt.Errorf("failed to get ETH balance: %w", ErrEmptyBalance)
 	}
 
 	return balance, nil
@@ -101,10 +104,23 @@ func (c *Client) GetTransactionReceipt(
 	}
 
 	if receipt == nil {
-		return nil, fmt.Errorf("failed to get transaction receipt %s: empty receipt", txHash.Hex())
+		return nil, fmt.Errorf("failed to get transaction receipt %s: %w", txHash.Hex(), ErrEmptyReceipt)
 	}
 
 	return receipt, nil
+}
+
+func (c *Client) GetChainID(ctx context.Context) (*big.Int, error) {
+	chainID, err := c.client.ChainID(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get chainID: %w", err)
+	}
+
+	if chainID == nil {
+		return nil, fmt.Errorf("failed to get chain ID: %w", ErrEmptyChainID)
+	}
+
+	return chainID, nil
 }
 
 var _ EthereumRPC = (*ethclient.Client)(nil)

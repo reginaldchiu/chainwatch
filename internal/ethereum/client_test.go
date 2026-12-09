@@ -240,7 +240,7 @@ func TestGetTransactionReceipt(t *testing.T) {
 			mock: &MockEthereumRPC{
 				Receipt: nil,
 			},
-			wantErr: errors.New("empty receipt"),
+			wantErr: ErrEmptyReceipt,
 		},
 	}
 
@@ -304,6 +304,92 @@ func TestGetTransactionReceipt(t *testing.T) {
 				}
 			} else if receipt != nil {
 				t.Errorf("expected nil receipt, got %+v", receipt)
+			}
+
+			if tt.mock.ReceiptCalls != 1 {
+				t.Errorf("expected 1 GetTransactionReceipt call, got %d", tt.mock.ReceiptCalls)
+			}
+		})
+	}
+}
+
+func TestGetChainID(t *testing.T) {
+	expectedErr := errors.New("RPC connection failed")
+
+	tests := []struct {
+		name        string
+		mock        *MockEthereumRPC
+		wantChainID *big.Int
+		wantErr     error
+	}{
+		{
+			name: "success - Sepolia",
+			mock: &MockEthereumRPC{
+				ChainIDValue: big.NewInt(11155111),
+			},
+			wantChainID: big.NewInt(11155111),
+		},
+		{
+			name: "RPC error",
+			mock: &MockEthereumRPC{
+				ChainIDErr: expectedErr,
+			},
+			wantErr: expectedErr,
+		},
+		{
+			name: "nil chain ID",
+			mock: &MockEthereumRPC{
+				ChainIDValue: nil,
+			},
+			wantErr: ErrEmptyChainID,
+		},
+		{
+			name: "success - Mainnet",
+			mock: &MockEthereumRPC{
+				ChainIDValue: big.NewInt(1),
+			},
+			wantChainID: big.NewInt(1),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &Client{
+				client: tt.mock,
+			}
+
+			chainID, err := client.GetChainID(context.Background())
+
+			if tt.wantErr != nil {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				if !errors.Is(err, tt.wantErr) && !strings.Contains(err.Error(), tt.wantErr.Error()) {
+					t.Errorf("expected error containing %q, got %q", tt.wantErr, err)
+				}
+
+				if chainID != nil {
+					t.Errorf("expected nil chain ID, got %s", chainID)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if chainID == nil {
+				t.Fatal("expected chainID, got nil")
+			}
+
+			if chainID.Cmp(tt.wantChainID) != 0 {
+				t.Errorf("expected chain ID %s, got %s", tt.wantChainID, chainID)
+			}
+
+			if tt.mock.ChainIDCalls != 1 {
+				t.Errorf("expected ChainID to be called once, got %d", tt.mock.ChainIDCalls)
 			}
 		})
 	}

@@ -30,5 +30,7 @@ type EthereumRPC interface {
 		txHash common.Hash,
 	) (*types.Receipt, error)
 
+	ChainID(ctx context.Context) (*big.Int, error)
+
 	Close()
 }
