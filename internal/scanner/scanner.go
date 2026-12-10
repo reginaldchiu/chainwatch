@@ -2,9 +2,16 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
+)
+
+var (
+	ErrInvalidScanInterval = errors.New("scan interval must be greater than zero")
+	ErrInvalidScanTimeout  = errors.New("invalid scan timeout")
 )
 
 type BlockSource interface {
@@ -66,4 +73,44 @@ func (s *Scanner) ScanOnce(ctx context.Context) error {
 
 func (s *Scanner) CurrentBlock() uint64 {
 	return s.currentBlock
+}
+
+func (s *Scanner) Scan(
+	ctx context.Context,
+	interval time.Duration,
+	timeout time.Duration,
+) error {
+	if interval <= 0 {
+		return ErrInvalidScanInterval
+	}
+
+	if timeout <= 0 {
+		return ErrInvalidScanTimeout
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		scanCtx, cancel := context.WithTimeout(ctx, timeout)
+
+		err := s.ScanOnce(scanCtx)
+		cancel()
+
+		if err != nil {
+			return err
+		}
+
+		select {
+		case <-ticker.C:
+		// TODO: 继续下一轮扫描
+
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
