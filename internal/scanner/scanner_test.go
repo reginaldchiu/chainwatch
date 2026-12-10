@@ -90,9 +90,15 @@ func TestScanOnceSuccess(t *testing.T) {
 
 	processor := &MockBlockProcessor{}
 
-	scanner := NewScanner(source, processor, 100)
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Second,
+		MaxDelay:     10 * time.Second,
+	}
 
-	err := scanner.ScanOnce(context.Background())
+	scanner, err := NewScanner(source, processor, 100, policy)
+
+	err = scanner.ScanOnce(context.Background())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

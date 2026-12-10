@@ -27,18 +27,25 @@ type Scanner struct {
 	source       BlockSource
 	processor    BlockProcessor
 	currentBlock uint64
+	retryPolicy  RetryPolicy
 }
 
 func NewScanner(
 	source BlockSource,
 	processor BlockProcessor,
 	startBlock uint64,
-) *Scanner {
+	retryPolicy RetryPolicy,
+) (*Scanner, error) {
+	if err := retryPolicy.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid retry policy: %w", err)
+	}
+
 	return &Scanner{
 		source:       source,
 		processor:    processor,
 		currentBlock: startBlock,
-	}
+		retryPolicy:  retryPolicy,
+	}, nil
 }
 
 func (s *Scanner) ScanOnce(ctx context.Context) error {
