@@ -15,6 +15,11 @@ import (
 func main() {
 	cfg := config.Load()
 
+	expectedChainID, err := config.ParseChainID(cfg.EthereumChainID)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		10*time.Second,
@@ -26,6 +31,20 @@ func main() {
 		log.Fatal(err)
 	}
 	defer client.Close()
+
+	actualChainID, err := client.GetChainID(ctx)
+	if err != nil {
+		log.Printf("Failed to get Ethereum chain ID: %v", err)
+		return
+	}
+
+	if err := ethereum.ValidateChainID(actualChainID, expectedChainID); err != nil {
+		log.Printf("Ethereum network validation failed: %v", err)
+		return
+	}
+
+	fmt.Println("Ethereum Chain ID:", actualChainID)
+	fmt.Println("Ethereum network validation successful")
 
 	blockNumber, err := client.GetLatestBlockNumber(ctx)
 	if err != nil {
@@ -74,8 +93,7 @@ func main() {
 	// Parse transaction details
 	fmt.Println("\n========== Transaction Details ==========")
 
-	chainID := big.NewInt(11155111)
-	signer := types.LatestSignerForChainID(chainID)
+	signer := types.LatestSignerForChainID(actualChainID)
 
 	if limit > 3 {
 		limit = 3

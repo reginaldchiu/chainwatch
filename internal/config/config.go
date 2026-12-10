@@ -23,7 +23,7 @@ func Load() Config {
 
 func ParseChainID(value string) (*big.Int, error) {
 	if value == "" {
-		return nil, fmt.Errorf("%w: cannnot be empty", ErrInvalidChainID)
+		return nil, fmt.Errorf("%w: cannot be empty", ErrInvalidChainID)
 	}
 
 	chainID, ok := new(big.Int).SetString(value, 10)
