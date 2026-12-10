@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -95,5 +96,144 @@ func TestRetryPolicyDelay(t *testing.T) {
 				t.Errorf("Delay(%d) = %v, want %v", tt.retryCount, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRetry(t *testing.T) {
+	errTemporary := errors.New("temporary RPC error")
+
+	tests := []struct {
+		name       string
+		maxRetries int
+		operation  func(*int) func(context.Context) error
+		wantCalls  int
+		wantErr    error
+	}{
+		{
+			name:       "first attempt succeeds",
+			maxRetries: 3,
+			operation: func(callCount *int) func(context.Context) error {
+				return func(ctx context.Context) error {
+					(*callCount)++
+					return nil
+				}
+			},
+			wantCalls: 1,
+		},
+		{
+			name:       "first attempt fails and second succeeds",
+			maxRetries: 3,
+			operation: func(callCount *int) func(context.Context) error {
+				return func(ctx context.Context) error {
+					(*callCount)++
+
+					if *callCount == 1 {
+						return errTemporary
+					}
+
+					return nil
+				}
+			},
+			wantCalls: 2,
+		},
+		{
+			name:       "all attempts fail",
+			maxRetries: 3,
+			operation: func(callCount *int) func(context.Context) error {
+				return func(ctx context.Context) error {
+					(*callCount)++
+					return errTemporary
+				}
+			},
+			wantCalls: 4,
+			wantErr:   errTemporary,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			callCount := 0
+
+			policy := RetryPolicy{
+				MaxRetries:   tt.maxRetries,
+				InitialDelay: time.Millisecond,
+				MaxDelay:     5 * time.Millisecond,
+			}
+
+			err := Retry(
+				context.Background(),
+				policy,
+				tt.operation(&callCount),
+			)
+
+			if callCount != tt.wantCalls {
+				t.Errorf("operation called %d times, want %d", callCount, tt.wantCalls)
+			}
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("expected error %v, got %v", tt.wantErr, err)
+				}
+			} else if err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestRetryContextAlreadyCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	callCount := 0
+
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Millisecond,
+		MaxDelay:     5 * time.Millisecond,
+	}
+
+	err := Retry(ctx, policy, func(ctx context.Context) error {
+		callCount++
+		return nil
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if callCount != 0 {
+		t.Errorf("operation called %d times, want 0", callCount)
+	}
+}
+
+func TestRetryCancelDuringWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	callCount := 0
+
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Second,
+		MaxDelay:     5 * time.Second,
+	}
+
+	err := Retry(ctx, policy, func(ctx context.Context) error {
+		callCount++
+
+		if callCount == 1 {
+			cancel()
+		}
+
+		return errors.New("temporary RPC error")
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if callCount != 1 {
+		t.Errorf("operation called %d times, want 1", callCount)
 	}
 }
