@@ -1,0 +1,69 @@
+package scanner
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/ethereum/go-ethereum/core/types"
+)
+
+type BlockSource interface {
+	GetLatestBlockNumber(ctx context.Context) (uint64, error)
+	GetBlock(ctx context.Context, blockNumber uint64) (*types.Block, error)
+}
+
+type BlockProcessor interface {
+	ProcessBlock(ctx context.Context, block *types.Block) error
+}
+
+type Scanner struct {
+	source       BlockSource
+	processor    BlockProcessor
+	currentBlock uint64
+}
+
+func NewScanner(
+	source BlockSource,
+	processor BlockProcessor,
+	startBlock uint64,
+) *Scanner {
+	return &Scanner{
+		source:       source,
+		processor:    processor,
+		currentBlock: startBlock,
+	}
+}
+
+func (s *Scanner) ScanOnce(ctx context.Context) error {
+	latestBlock, err := s.source.GetLatestBlockNumber(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get latest block: %w", err)
+	}
+
+	if s.currentBlock >= latestBlock {
+		return nil
+	}
+
+	nextBlock := s.currentBlock + 1
+
+	block, err := s.source.GetBlock(ctx, nextBlock)
+	if err != nil {
+		return fmt.Errorf("failed to get block %d: %w", nextBlock, err)
+	}
+
+	if block == nil {
+		return fmt.Errorf("block %d is nil", nextBlock)
+	}
+
+	if err := s.processor.ProcessBlock(ctx, block); err != nil {
+		return fmt.Errorf("failed to process block %d: %w", nextBlock, err)
+	}
+
+	s.currentBlock = nextBlock
+
+	return nil
+}
+
+func (s *Scanner) CurrentBlock() uint64 {
+	return s.currentBlock
+}
