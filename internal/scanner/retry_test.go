@@ -223,7 +223,7 @@ func TestRetryCancelDuringWait(t *testing.T) {
 		callCount++
 
 		if callCount == 1 {
-			cancel()
+			time.AfterFunc(20*time.Millisecond, cancel)
 		}
 
 		return errors.New("temporary RPC error")
