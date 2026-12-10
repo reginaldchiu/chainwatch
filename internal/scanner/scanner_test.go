@@ -10,14 +10,17 @@ import (
 )
 
 type MockBlockProcessor struct {
-	Err             error
-	ProcessedBlocks []uint64
+	Err               error
+	ProcessedBlocks   []uint64
+	ProcessBlockCalls int
 }
 
 func (m *MockBlockProcessor) ProcessBlock(
 	ctx context.Context,
 	block *types.Block,
 ) error {
+	m.ProcessBlockCalls++
+
 	if m.Err != nil {
 		return m.Err
 	}
@@ -504,5 +507,226 @@ func TestNewScanner(t *testing.T) {
 				t.Errorf("retryPolicy = %+v, want %+v", scanner.retryPolicy, tt.retryPolicy)
 			}
 		})
+	}
+}
+
+func TestScanOnceRetryGetLatestBlockNumber(t *testing.T) {
+	source := &MockBlockSource{
+		LatestBlock: 101,
+		Blocks: map[uint64]*types.Block{
+			101: newMockBlock(101),
+		},
+		LatestBlockFailuresRemaining: 1,
+		LatestBlockErr:               errors.New("temporary error"),
+	}
+
+	processor := &MockBlockProcessor{}
+	scanner := newTestScanner(t, source, processor, 100)
+
+	err := scanner.ScanOnce(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if got, want := source.LatestBlockCalls, 2; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 1; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := processor.ProcessBlockCalls, 1; got != want {
+		t.Errorf("ProcessBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(101); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceRetryGetBlock(t *testing.T) {
+	source := &MockBlockSource{
+		LatestBlock: 101,
+		Blocks: map[uint64]*types.Block{
+			101: newMockBlock(101),
+		},
+		GetBlockFailuresRemaining: 2,
+		GetBlockErr:               errors.New("temporary error"),
+	}
+
+	processor := &MockBlockProcessor{}
+	scanner := newTestScanner(t, source, processor, 100)
+
+	err := scanner.ScanOnce(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if got, want := source.LatestBlockCalls, 1; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 3; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := processor.ProcessBlockCalls, 1; got != want {
+		t.Errorf("ProcessBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(101); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceRetryLatestBlockExhausted(t *testing.T) {
+	expectedErr := errors.New("RPC unavailable")
+
+	source := &MockBlockSource{
+		LatestBlockFailuresRemaining: 10,
+		LatestBlockErr:               expectedErr,
+	}
+
+	processor := &MockBlockProcessor{}
+	scanner := newTestScanner(t, source, processor, 100)
+
+	err := scanner.ScanOnce(context.Background())
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected error %v, got %v", expectedErr, err)
+	}
+
+	if got, want := source.LatestBlockCalls, 4; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 0; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := processor.ProcessBlockCalls, 0; got != want {
+		t.Errorf("ProcessBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceRetryGetBlockExhausted(t *testing.T) {
+	expectedErr := errors.New("RPC unavailable")
+
+	source := &MockBlockSource{
+		LatestBlock:               101,
+		GetBlockFailuresRemaining: 10,
+		GetBlockErr:               expectedErr,
+	}
+
+	processor := &MockBlockProcessor{}
+	scanner := newTestScanner(t, source, processor, 100)
+
+	err := scanner.ScanOnce(context.Background())
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected error %v, got %v", expectedErr, err)
+	}
+
+	if got, want := source.LatestBlockCalls, 1; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 4; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := processor.ProcessBlockCalls, 0; got != want {
+		t.Errorf("ProcessBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceProcessFailureDoesNotRetry(t *testing.T) {
+	expectedErr := errors.New("block processing failed")
+
+	source := &MockBlockSource{
+		LatestBlock: 101,
+		Blocks: map[uint64]*types.Block{
+			101: newMockBlock(101),
+		},
+	}
+
+	processor := &MockBlockProcessor{
+		Err: expectedErr,
+	}
+	scanner := newTestScanner(t, source, processor, 100)
+
+	err := scanner.ScanOnce(context.Background())
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("expected error %v, got %v", expectedErr, err)
+	}
+
+	if got, want := source.LatestBlockCalls, 1; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 1; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := processor.ProcessBlockCalls, 1; got != want {
+		t.Errorf("ProcessBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceRetryCanceDuringWait(t *testing.T) {
+	rpcErr := errors.New("rpc connection failed")
+
+	source := &MockBlockSource{
+		Err: rpcErr,
+	}
+
+	processor := &MockBlockProcessor{}
+
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Second,
+		MaxDelay:     2 * time.Second,
+	}
+
+	scanner, err := NewScanner(source, processor, 100, policy)
+	if err != nil {
+		t.Fatalf("failed to create scanner: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	time.AfterFunc(20*time.Millisecond, cancel)
+
+	err = scanner.ScanOnce(ctx)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if got, want := source.LatestBlockCalls, 1; got != want {
+		t.Errorf("LatestBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := source.GetBlockCalls, 0; got != want {
+		t.Errorf("GetBlockCalls = %d, want %d", got, want)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
+		t.Errorf("CurrentBlock() = %d, want %d", got, want)
 	}
 }
