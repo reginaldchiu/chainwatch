@@ -78,6 +78,28 @@ func (p *TimeoutBlockProcessor) ProcessBlock(
 
 var _ BlockProcessor = (*TimeoutBlockProcessor)(nil)
 
+func newTestScanner(
+	t *testing.T,
+	source BlockSource,
+	processor BlockProcessor,
+	startBlock uint64,
+) *Scanner {
+	t.Helper()
+
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Millisecond,
+		MaxDelay:     10 * time.Millisecond,
+	}
+
+	scanner, err := NewScanner(source, processor, startBlock, policy)
+	if err != nil {
+		t.Fatalf("failed to create scanner: %v", err)
+	}
+
+	return scanner
+}
+
 func TestScanOnceSuccess(t *testing.T) {
 	source := &MockBlockSource{
 		LatestBlock: 103,
@@ -90,15 +112,9 @@ func TestScanOnceSuccess(t *testing.T) {
 
 	processor := &MockBlockProcessor{}
 
-	policy := RetryPolicy{
-		MaxRetries:   3,
-		InitialDelay: time.Second,
-		MaxDelay:     10 * time.Second,
-	}
+	scanner := newTestScanner(t, source, processor, 100)
 
-	scanner, err := NewScanner(source, processor, 100, policy)
-
-	err = scanner.ScanOnce(context.Background())
+	err := scanner.ScanOnce(context.Background())
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -132,7 +148,7 @@ func TestScanOnceProcessFailure(t *testing.T) {
 		Err: expectedErr,
 	}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 	err := scanner.ScanOnce(context.Background())
 
 	if !errors.Is(err, expectedErr) {
@@ -156,7 +172,7 @@ func TestScanOnceNoNewBlock(t *testing.T) {
 
 	processor := &MockBlockProcessor{}
 
-	scanner := NewScanner(source, processor, 103)
+	scanner := newTestScanner(t, source, processor, 103)
 
 	err := scanner.ScanOnce(context.Background())
 	if err != nil {
@@ -192,7 +208,7 @@ func TestScanInvalidInterval(t *testing.T) {
 			source := &MockBlockSource{}
 			processor := &MockBlockProcessor{}
 
-			scanner := NewScanner(source, processor, 100)
+			scanner := newTestScanner(t, source, processor, 100)
 
 			err := scanner.Scan(context.Background(), tt.interval, 50*time.Millisecond)
 
@@ -210,7 +226,7 @@ func TestScanContextAlreadyCancelled(t *testing.T) {
 	source := &MockBlockSource{}
 	processor := &MockBlockProcessor{}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 
 	err := scanner.Scan(ctx, time.Millisecond, 50*time.Millisecond)
 
@@ -235,7 +251,7 @@ func TestScanCancelDuringExecution(t *testing.T) {
 
 	processor := &MockBlockProcessor{}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -282,7 +298,7 @@ func TestScanProcessorError(t *testing.T) {
 		Err: expectedErr,
 	}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 	err := scanner.Scan(context.Background(), time.Millisecond, 50*time.Millisecond)
 
 	if !errors.Is(err, expectedErr) {
@@ -315,7 +331,7 @@ func TestScanContinuous(t *testing.T) {
 		CancelAfter: 3,
 	}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 	err := scanner.Scan(ctx, 10*time.Millisecond, time.Second)
 
 	if !errors.Is(err, context.Canceled) {
@@ -349,7 +365,7 @@ func TestScanTimeout(t *testing.T) {
 
 	processor := &TimeoutBlockProcessor{}
 
-	scanner := NewScanner(source, processor, 100)
+	scanner := newTestScanner(t, source, processor, 100)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -390,7 +406,7 @@ func TestScanInvalidTimeout(t *testing.T) {
 			}
 
 			processor := &MockBlockProcessor{}
-			scanner := NewScanner(source, processor, 100)
+			scanner := newTestScanner(t, source, processor, 100)
 
 			err := scanner.Scan(
 				context.Background(),
@@ -404,6 +420,88 @@ func TestScanInvalidTimeout(t *testing.T) {
 
 			if got, want := scanner.CurrentBlock(), uint64(100); got != want {
 				t.Errorf("CurrentBlock() = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestNewScanner(t *testing.T) {
+	source := &MockBlockSource{}
+	processor := &MockBlockProcessor{}
+
+	tests := []struct {
+		name        string
+		retryPolicy RetryPolicy
+		wantErr     bool
+	}{
+		{
+			name: "valid retry policy",
+			retryPolicy: RetryPolicy{
+				MaxRetries:   3,
+				InitialDelay: time.Second,
+				MaxDelay:     5 * time.Second,
+			},
+			wantErr: false,
+		},
+		{
+			name: "negative max retries",
+			retryPolicy: RetryPolicy{
+				MaxRetries:   -1,
+				InitialDelay: time.Second,
+				MaxDelay:     5 * time.Second,
+			},
+			wantErr: true,
+		},
+		{
+			name: "zero initial delay",
+			retryPolicy: RetryPolicy{
+				MaxRetries:   3,
+				InitialDelay: 0,
+				MaxDelay:     5 * time.Second,
+			},
+			wantErr: true,
+		},
+		{
+			name: "max delay smaller than initial delay",
+			retryPolicy: RetryPolicy{
+				MaxRetries:   3,
+				InitialDelay: 5 * time.Second,
+				MaxDelay:     time.Second,
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scanner, err := NewScanner(source, processor, 101, tt.retryPolicy)
+
+			if tt.wantErr {
+				if !errors.Is(err, ErrInvalidRetryPolicy) {
+					t.Fatalf("expected ErrInvalidRetryPolicy, got %v", err)
+				}
+
+				if scanner != nil {
+					t.Fatal("expected nil scanner, got non-nil")
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if scanner == nil {
+				t.Fatal("expected scanner, got nil")
+			}
+
+			if got, want := scanner.CurrentBlock(), uint64(101); got != want {
+				t.Errorf("CurrentBlock() = %d, want %d", got, want)
+			}
+
+			if scanner.retryPolicy != tt.retryPolicy {
+				t.Errorf("retryPolicy = %+v, want %+v", scanner.retryPolicy, tt.retryPolicy)
 			}
 		})
 	}
