@@ -107,7 +107,7 @@ func (s *Scanner) Scan(
 
 		select {
 		case <-ticker.C:
-		// TODO: 继续下一轮扫描
+			// Continue scanning.
 
 		case <-ctx.Done():
 			return ctx.Err()
