@@ -49,7 +49,13 @@ func NewScanner(
 }
 
 func (s *Scanner) ScanOnce(ctx context.Context) error {
-	latestBlock, err := s.source.GetLatestBlockNumber(ctx)
+	var latestBlock uint64
+
+	err := Retry(ctx, s.retryPolicy, func(ctx context.Context) error {
+		var err error
+		latestBlock, err = s.source.GetLatestBlockNumber(ctx)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("failed to get latest block: %w", err)
 	}
@@ -60,7 +66,12 @@ func (s *Scanner) ScanOnce(ctx context.Context) error {
 
 	nextBlock := s.currentBlock + 1
 
-	block, err := s.source.GetBlock(ctx, nextBlock)
+	var block *types.Block
+	err = Retry(ctx, s.retryPolicy, func(ctx context.Context) error {
+		var err error
+		block, err = s.source.GetBlock(ctx, nextBlock)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("failed to get block %d: %w", nextBlock, err)
 	}
