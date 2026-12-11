@@ -12,6 +12,9 @@ import (
 var (
 	ErrInvalidScanInterval = errors.New("scan interval must be greater than zero")
 	ErrInvalidScanTimeout  = errors.New("invalid scan timeout")
+	ErrEmptyBlockSource    = errors.New("block source cannot be nil")
+	ErrEmptyBlockProcessor = errors.New("block processor cannot be nil")
+	ErrEmptyCheckpoint     = errors.New("checkpoint store cannot be nil")
 )
 
 type BlockSource interface {
@@ -26,24 +29,44 @@ type BlockProcessor interface {
 type Scanner struct {
 	source       BlockSource
 	processor    BlockProcessor
+	checkpoint   CheckpointStore
 	currentBlock uint64
 	retryPolicy  RetryPolicy
 }
 
 func NewScanner(
+	ctx context.Context,
 	source BlockSource,
 	processor BlockProcessor,
-	startBlock uint64,
+	checkpoint CheckpointStore,
 	retryPolicy RetryPolicy,
 ) (*Scanner, error) {
+	if source == nil {
+		return nil, ErrEmptyBlockSource
+	}
+
+	if processor == nil {
+		return nil, ErrEmptyBlockProcessor
+	}
+
+	if checkpoint == nil {
+		return nil, ErrEmptyCheckpoint
+	}
+
 	if err := retryPolicy.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid retry policy: %w", err)
+	}
+
+	currentBlock, err := checkpoint.Load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load checkpoint: %w", err)
 	}
 
 	return &Scanner{
 		source:       source,
 		processor:    processor,
-		currentBlock: startBlock,
+		checkpoint:   checkpoint,
+		currentBlock: currentBlock,
 		retryPolicy:  retryPolicy,
 	}, nil
 }
@@ -82,6 +105,10 @@ func (s *Scanner) ScanOnce(ctx context.Context) error {
 
 	if err := s.processor.ProcessBlock(ctx, block); err != nil {
 		return fmt.Errorf("failed to process block %d: %w", nextBlock, err)
+	}
+
+	if err := s.checkpoint.Save(ctx, nextBlock); err != nil {
+		return fmt.Errorf("failed to save checkpoint %d: %w", nextBlock, err)
 	}
 
 	s.currentBlock = nextBlock

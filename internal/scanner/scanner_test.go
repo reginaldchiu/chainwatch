@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -89,18 +90,63 @@ func newTestScanner(
 ) *Scanner {
 	t.Helper()
 
+	checkpoint := NewMemoryCheckpointStore(startBlock)
+
 	policy := RetryPolicy{
 		MaxRetries:   3,
 		InitialDelay: time.Millisecond,
 		MaxDelay:     10 * time.Millisecond,
 	}
 
-	scanner, err := NewScanner(source, processor, startBlock, policy)
+	ctx := context.Background()
+
+	scanner, err := NewScanner(ctx, source, processor, checkpoint, policy)
 	if err != nil {
 		t.Fatalf("failed to create scanner: %v", err)
 	}
 
 	return scanner
+}
+
+type FailOnceCheckpointStore struct {
+	BlockNumber uint64
+	SaveCalls   int
+}
+
+func (m *FailOnceCheckpointStore) Load(ctx context.Context) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	return m.BlockNumber, nil
+}
+
+func (m *FailOnceCheckpointStore) Save(ctx context.Context, blockNumber uint64) error {
+	m.SaveCalls++
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if m.SaveCalls == 1 {
+		return errors.New("simulated checkpoint save failure")
+	}
+
+	m.BlockNumber = blockNumber
+	return nil
+}
+
+type CheckpointTestProcessor struct {
+	ProcessedBlocks []uint64
+}
+
+func (p *CheckpointTestProcessor) ProcessBlock(
+	ctx context.Context,
+	block *types.Block,
+) error {
+	p.ProcessedBlocks = append(p.ProcessedBlocks, block.NumberU64())
+
+	return nil
 }
 
 func TestScanOnceSuccess(t *testing.T) {
@@ -353,7 +399,7 @@ func TestScanContinuous(t *testing.T) {
 		}
 	}
 
-	if got, want := scanner.CurrentBlock(), uint64(103); got != want {
+	if got, want := scanner.CurrentBlock(), uint64(102); got != want {
 		t.Errorf("CurrentBlock() = %d, want %d", got, want)
 	}
 }
@@ -477,7 +523,15 @@ func TestNewScanner(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			scanner, err := NewScanner(source, processor, 101, tt.retryPolicy)
+			checkpoint := NewMemoryCheckpointStore(101)
+
+			scanner, err := NewScanner(
+				context.Background(),
+				source,
+				processor,
+				checkpoint,
+				tt.retryPolicy,
+			)
 
 			if tt.wantErr {
 				if !errors.Is(err, ErrInvalidRetryPolicy) {
@@ -702,7 +756,14 @@ func TestScanOnceRetryCanceDuringWait(t *testing.T) {
 		MaxDelay:     2 * time.Second,
 	}
 
-	scanner, err := NewScanner(source, processor, 100, policy)
+	checkpoint := NewMemoryCheckpointStore(100)
+	scanner, err := NewScanner(
+		context.Background(),
+		source,
+		processor,
+		checkpoint,
+		policy,
+	)
 	if err != nil {
 		t.Fatalf("failed to create scanner: %v", err)
 	}
@@ -728,5 +789,75 @@ func TestScanOnceRetryCanceDuringWait(t *testing.T) {
 
 	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
 		t.Errorf("CurrentBlock() = %d, want %d", got, want)
+	}
+}
+
+func TestScanOnceCheckpointSaveFailure(t *testing.T) {
+	ctx := context.Background()
+
+	source := &MockBlockSource{
+		LatestBlock: 101,
+		Blocks: map[uint64]*types.Block{
+			101: newMockBlock(101),
+		},
+	}
+
+	processor := &CheckpointTestProcessor{}
+
+	checkpoint := &FailOnceCheckpointStore{
+		BlockNumber: 100,
+	}
+
+	policy := RetryPolicy{
+		MaxRetries:   3,
+		InitialDelay: time.Millisecond,
+		MaxDelay:     10 * time.Millisecond,
+	}
+
+	scanner, err := NewScanner(
+		ctx,
+		source,
+		processor,
+		checkpoint,
+		policy,
+	)
+	if err != nil {
+		t.Fatalf("NewScanner() error = %v", err)
+	}
+
+	err = scanner.ScanOnce(ctx)
+	if err == nil {
+		t.Fatal("ScanOnce() expected error, got nil")
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(100); got != want {
+		t.Fatalf("CurrentBlock() = %d, want %d", got, want)
+	}
+
+	if got, want := checkpoint.BlockNumber, uint64(100); got != want {
+		t.Fatalf("Checkpoint = %d, want %d", got, want)
+	}
+
+	err = scanner.ScanOnce(ctx)
+	if err != nil {
+		t.Fatalf("ScanOnce() unexpected error = %v", err)
+	}
+
+	if got, want := scanner.CurrentBlock(), uint64(101); got != want {
+		t.Fatalf("CurrentBlock() = %d, want %d", got, want)
+	}
+
+	if got, want := checkpoint.BlockNumber, uint64(101); got != want {
+		t.Fatalf("Checkpoint = %d, want %d", got, want)
+	}
+
+	expected := []uint64{101, 101}
+
+	if !reflect.DeepEqual(processor.ProcessedBlocks, expected) {
+		t.Fatalf("ProcessedBlocks = %v, want %v", processor.ProcessedBlocks, expected)
+	}
+
+	if got, want := checkpoint.SaveCalls, 2; got != want {
+		t.Fatalf("SaveCalls = %d, want %d", got, want)
 	}
 }
